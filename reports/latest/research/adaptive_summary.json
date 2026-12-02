@@ -1,14 +1,14 @@
 {
   "july_september": {
-    "trades": 61,
-    "signal_days": 21,
-    "win_rate": 0.5245901639344263,
-    "mean_return": 0.00031316124545330764,
-    "median_return": 0.0013761904761904655,
-    "daily_sharpe": 0.7884826605683439,
-    "max_drawdown": -0.049946014995184806,
-    "profit_factor": 1.0380653075590833,
-    "cash_days": 5
+    "trades": 52,
+    "signal_days": 18,
+    "win_rate": 0.5384615384615384,
+    "mean_return": 0.00038947003446639154,
+    "median_return": 0.0018488795518207162,
+    "daily_sharpe": 0.896494447616613,
+    "max_drawdown": -0.040719408404595425,
+    "profit_factor": 1.0447516262978391,
+    "cash_days": 4
   },
   "monthly": [
     {
@@ -24,14 +24,14 @@
     },
     {
       "month": "2026-08",
-      "trades": 15,
-      "signal_days": 5,
-      "win_rate": 0.4,
-      "mean_return": -0.003853085208290573,
-      "median_return": -0.006669708491761693,
-      "daily_sharpe": -3.6281934891302963,
-      "max_drawdown": -0.03779595924569912,
-      "profit_factor": 0.5802909082110586
+      "trades": 6,
+      "signal_days": 2,
+      "win_rate": 0.3333333333333333,
+      "mean_return": -0.009441112050793002,
+      "median_return": -0.012606960072535988,
+      "daily_sharpe": -5.574690345363052,
+      "max_drawdown": -0.028451355376824528,
+      "profit_factor": 0.3593014288721667
     },
     {
       "month": "2026-09",
@@ -52,9 +52,19 @@
     "walkforward_gate": false,
     "gate_reason": "full walk-forward edge is not sufficiently robust",
     "local_candidate": {
-      "strategy": "cash",
+      "strategy": "cross_sectional_reversal",
       "horizon": 1,
-      "objective": -999.0
+      "objective": -0.0002937956572168867,
+      "lookback_metrics": {
+        "trades": 117,
+        "signal_days": 39,
+        "win_rate": 0.47863247863247865,
+        "mean_return": 0.0010504048394425728,
+        "median_return": -0.0008559523809523282,
+        "daily_sharpe": 1.0652115607102666,
+        "max_drawdown": -0.0680085448190677,
+        "profit_factor": 1.1287611460219475
+      }
     }
   }
 }
