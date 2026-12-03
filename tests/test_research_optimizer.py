@@ -90,3 +90,21 @@ def test_limit_up_open_is_not_assumed_fillable():
     )
     out = _stock_features(frame, costs=0.0016, stop_loss=0.03, take_profit=0.06)
     assert np.isnan(out.loc[0, "net_return_1d"])
+
+
+def test_research_prices_are_clipped_before_forward_returns():
+    from ashare_picker.research_optimizer import _stock_features, historical_inputs
+
+    days = pd.to_datetime(["2026-09-29", "2026-09-30", "2026-10-08"])
+    bars = pd.DataFrame({
+        "date": days, "code": ["000001"] * 3, "open": [10.0] * 3,
+        "high": [10.0] * 3, "low": [10.0] * 3, "close": [10.0] * 3,
+        "amount": [100.0] * 3, "main_net": [1.0] * 3,
+    })
+    history = historical_inputs(bars, {"period": {"end": "2026-09-30"}})
+    historical_panel = _stock_features(history, 0.0, 0.03, 0.06)
+    assert historical_panel["date"].max() == days[1]
+    assert historical_panel["net_return_1d"].isna().all()
+    live = _stock_features(bars, 0.0, 0.03, 0.06, include_outcomes=False)
+    assert live["date"].max() == days[2]
+    assert "net_return_1d" not in live

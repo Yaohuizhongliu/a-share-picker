@@ -570,7 +570,7 @@ def make_recommendations(candidates: pd.DataFrame, cfg: dict[str, Any], preferre
 
 
 def run_backtest(
-    candidates: pd.DataFrame,
+    metadata: pd.DataFrame,
     prices: dict[str, pd.DataFrame],
     cfg: dict[str, Any],
     start: pd.Timestamp,
@@ -585,7 +585,7 @@ def run_backtest(
         slippage_bps_each_side=float(strategy["slippage_bps_each_side"]),
     )
     trades = []
-    industry_map = candidates.set_index("code")["industry"].to_dict()
+    industry_map = metadata.set_index("code")["industry"].to_dict()
     for code, frame in prices.items():
         result = walk_forward_backtest(
             code=code,
@@ -638,6 +638,9 @@ def write_outputs(
     summary: pd.DataFrame,
     errors: list[str],
     as_of: pd.Timestamp,
+    study_start: pd.Timestamp,
+    study_end: pd.Timestamp,
+    run_date: pd.Timestamp,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     metadata.to_csv(output_dir / "universe_industries.csv", index=False, encoding="utf-8-sig")
@@ -665,9 +668,9 @@ def write_outputs(
     last_market_date = max(frame["date"].max() for frame in prices.values()).date()
     report = f"""# A股云端选股报告
 
-报告运行日：{as_of.date()}；实际行情截至：{last_market_date}。  
+报告运行日：{run_date.date()}；目标行情日：{as_of.date()}；实际行情截至：{last_market_date}。<br>
 股票池：沪深全部A股 {int(metadata['raw_universe_size'].max())} 只（排除ST/退市并要求至少65根日线）；成功日线 {len(prices)} 只，行业分类 {metadata['industry'].ne('未分类').sum()} 只，失败 {len(errors)} 只。  
-研究区间：2026-07-01 至 {last_market_date}；9月未结束时，本报告不会填充未来行情。
+历史回测区间：{study_start.date()} 至 {study_end.date()}；日报行情不延长回测区间。
 
 ## 最新一周细分行业资金方向
 
@@ -696,30 +699,73 @@ def write_outputs(
     (output_dir / "report.md").write_text(report, encoding="utf-8")
 
 
-def run(config_path: str, as_of_text: str | None) -> Path:
+def expected_market_session(as_of: pd.Timestamp, now: pd.Timestamp) -> pd.Timestamp:
+    """Resolve the latest completed session, failing closed on calendar gaps."""
+    calendar = getattr(ak, "calendar_trade_date_hist_sina", None)
+    if calendar is None:
+        calendar = ak.tool_trade_date_hist_sina  # AKShare before the rename
+    rows = retry("Shanghai/Shenzhen trading calendar", calendar)
+    sessions = pd.to_datetime(rows["trade_date"], errors="raise").dropna().dt.normalize()
+    today = now.normalize()
+    limit = min(as_of, today)
+    if sessions.empty or limit < sessions.min() or limit > sessions.max():
+        raise RuntimeError(f"Trading calendar does not cover {limit.date()}; report not published")
+    if limit == today and now.hour < 15:
+        limit -= pd.Timedelta(days=1)
+    completed = sessions.loc[sessions.le(limit)]
+    if completed.empty:
+        raise RuntimeError(f"No completed market session on or before {limit.date()}")
+    return completed.max()
+
+
+def require_fresh_prices(
+    metadata: pd.DataFrame,
+    prices: dict[str, pd.DataFrame],
+    session: pd.Timestamp,
+) -> dict[str, pd.DataFrame]:
+    # A single updated ticker must not make a stale market-wide feed look fresh.
+    fresh = {code: bars for code, bars in prices.items() if bars["date"].max() == session}
+    for exchange in ("上海", "深圳"):
+        codes = metadata.loc[metadata["exchange"].eq(exchange), "code"]
+        count = int(codes.isin(fresh).sum())
+        if codes.empty or count < math.ceil(len(codes) * 0.80):
+            raise RuntimeError(
+                f"Stale or incomplete market data for {session.date()} ({exchange}: "
+                f"{count}/{len(codes)} usable symbols current; need 80%); report not published"
+            )
+    return fresh
+
+
+def run(config_path: str, as_of_text: str | None, *, daily: bool = False) -> Path:
     install_request_timeout()
     cfg = load_config(config_path)
-    today = pd.Timestamp.now(tz="Asia/Shanghai").tz_localize(None).normalize()
-    as_of = pd.Timestamp(as_of_text).normalize() if as_of_text else today
-    as_of = min(as_of, today)
+    now = pd.Timestamp.now(tz="Asia/Shanghai").tz_localize(None)
+    today = now.normalize()
+    requested = min(pd.Timestamp(as_of_text).normalize(), today) if as_of_text else today
     period_start = pd.Timestamp(cfg["period"]["start"])
     configured_end = pd.Timestamp(cfg["period"]["end"])
-    as_of = min(as_of, configured_end)
-    if as_of < period_start:
+    as_of = expected_market_session(requested, now) if daily else min(requested, configured_end)
+    study_end = min(as_of, configured_end)
+    if study_end < period_start:
         raise ValueError(f"as-of {as_of.date()} is before period start {period_start.date()}")
 
     history_days = int(cfg["download"].get("history_calendar_days", 260))
-    history_start = min(period_start, as_of) - pd.Timedelta(days=max(history_days, 260))
+    history_start = period_start - pd.Timedelta(days=max(history_days, 260))
     metadata, prices, errors = fetch_universe(
         as_of=as_of,
         history_start=history_start,
         max_workers=int(cfg["download"].get("max_workers", 8)),
     )
+    live_prices = require_fresh_prices(metadata, prices, as_of) if daily else prices
     weekly = build_weekly_flows(metadata, prices, period_start, as_of)
     if weekly.empty:
         raise RuntimeError("weekly sector flow table is empty")
-    candidates = analyze_candidates(metadata, prices, weekly, cfg)
-    trades, summary = run_backtest(candidates, prices, cfg, period_start, as_of)
+    candidates = analyze_candidates(metadata, live_prices, weekly, cfg)
+    study_prices = (
+        {code: bars.loc[bars["date"].le(study_end)] for code, bars in prices.items()}
+        if study_end < as_of else prices
+    )
+    trades, summary = run_backtest(metadata, study_prices, cfg, period_start, study_end)
     preferred_horizon = 3
     if not summary.empty:
         eligible = summary.loc[summary["trades"].ge(10)]
@@ -729,7 +775,7 @@ def run(config_path: str, as_of_text: str | None) -> Path:
     output_dir = Path(cfg["output"]["directory"])
     write_outputs(
         output_dir, metadata, prices, weekly, candidates, recommendations,
-        trades, summary, errors, as_of
+        trades, summary, errors, as_of, period_start, study_end, today
     )
     LOG.info("report written to %s", output_dir)
     return output_dir
@@ -739,6 +785,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Verified HTTPS cloud A-share research pipeline")
     parser.add_argument("--config", default="config/default.yml")
     parser.add_argument("--as-of", help="YYYY-MM-DD; defaults to today in Asia/Shanghai")
+    parser.add_argument("--daily", action="store_true", help="Require fresh data for the latest completed session")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(
@@ -746,7 +793,7 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s - %(message)s",
     )
     try:
-        path = run(args.config, args.as_of)
+        path = run(args.config, args.as_of, daily=args.daily)
         print(f"完成：{path}")
         return 0
     except Exception:

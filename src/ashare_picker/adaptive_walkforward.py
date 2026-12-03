@@ -12,6 +12,7 @@ import yaml
 
 from ashare_picker.research_optimizer import (
     build_feature_panel,
+    historical_inputs,
     load_inputs,
     metrics,
     select_live_signals,
@@ -344,10 +345,15 @@ def run(config_path: str, report_dir_text: str) -> Path:
     with Path(config_path).open(encoding="utf-8") as handle:
         cfg = yaml.safe_load(handle)
     report_dir = Path(report_dir_text)
-    panel = build_feature_panel(load_inputs(report_dir), cfg)
+    inputs = load_inputs(report_dir)
+    history = historical_inputs(inputs, cfg)
+    panel = build_feature_panel(history, cfg)
     trades, decisions, summary = walk_forward(
-        panel, pd.Timestamp("2026-07-01"), panel["date"].max(), lookback=40
+        panel, pd.Timestamp(cfg["period"]["start"]), panel["date"].max(), lookback=40
     )
+    if len(inputs) > len(history):
+        del panel
+        panel = build_feature_panel(inputs, cfg)
     local_decision, local_signals = latest_state(panel, lookback=40)
     monthly = monthly_breakdown(trades)
     if global_walkforward_gate(summary, monthly):

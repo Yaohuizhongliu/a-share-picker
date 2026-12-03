@@ -31,7 +31,10 @@ def load_inputs(report_dir: Path) -> pd.DataFrame:
     return frame.sort_values(["code", "date"]).reset_index(drop=True)
 
 
-def _stock_features(group: pd.DataFrame, costs: float, stop_loss: float, take_profit: float) -> pd.DataFrame:
+def _stock_features(
+    group: pd.DataFrame, costs: float, stop_loss: float, take_profit: float,
+    *, include_outcomes: bool = True,
+) -> pd.DataFrame:
     out = group.copy().sort_values("date")
     close = out["close"]
     amount = out["amount"]
@@ -54,6 +57,9 @@ def _stock_features(group: pd.DataFrame, costs: float, stop_loss: float, take_pr
     prior_mean = daily_flow.shift(10).rolling(40).mean()
     prior_std = daily_flow.shift(10).rolling(40).std()
     out["flow_z"] = (daily_flow.rolling(10).mean() - prior_mean) / prior_std.replace(0, np.nan)
+
+    if not include_outcomes:
+        return out
 
     n = len(out)
     code = str(out["code"].iloc[0]).zfill(6) if "code" in out and not out.empty else ""
@@ -92,13 +98,18 @@ def _stock_features(group: pd.DataFrame, costs: float, stop_loss: float, take_pr
     return out
 
 
-def build_feature_panel(frame: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+def build_feature_panel(
+    frame: pd.DataFrame, cfg: dict[str, Any], *, include_outcomes: bool = True,
+) -> pd.DataFrame:
     strategy = cfg["strategy"]
     costs = 2.0 * (
         float(strategy["commission_bps_each_side"]) + float(strategy["slippage_bps_each_side"])
     ) / 10000.0
     pieces = [
-        _stock_features(group, costs, float(strategy["stop_loss"]), float(strategy["take_profit"]))
+        _stock_features(
+            group, costs, float(strategy["stop_loss"]), float(strategy["take_profit"]),
+            include_outcomes=include_outcomes,
+        )
         for _, group in frame.groupby("code", sort=False)
     ]
     panel = pd.concat(pieces, ignore_index=True)
@@ -132,6 +143,14 @@ def build_feature_panel(frame: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFram
     panel["ret5_industry_rank"] = panel.groupby(["date", "industry"])["ret5"].rank(pct=True)
     panel["sector_flow_rank"] = panel.groupby("date")["sector_flow5"].rank(pct=True)
     return panel.replace([np.inf, -np.inf], np.nan)
+
+
+def historical_inputs(frame: pd.DataFrame, cfg: dict[str, Any]) -> pd.DataFrame:
+    # Clip raw prices before computing forward returns, not just signal dates.
+    history = frame.loc[frame["date"].le(pd.Timestamp(cfg["period"]["end"]))]
+    if history.empty:
+        raise RuntimeError("No input prices in the configured historical study window")
+    return history
 
 
 def strategy_mask_score(panel: pd.DataFrame, params: dict[str, Any]) -> tuple[pd.Series, pd.Series]:
@@ -581,7 +600,7 @@ def write_report(
 
 - 训练观察：2026-03-15 至 2026-04-30。
 - 参数选择：2026-05-01 至 2026-06-30，正式门槛为至少15笔交易且覆盖5个信号日。
-- 完全留出测试：2026-07-01 至最新交易日；这一段不参与参数选择。
+- 完全留出测试：2026-07-01 起，止于历史研究截止日或更早的实际行情日；这一段不参与参数选择。
 - 每天最多5只、每个细分行业最多2只，信号在收盘后计算，下一交易日开盘成交。
 - 已计入止损3%、止盈6%、双边佣金和滑点合计16bp。
 - 共比较三种逻辑与多个阈值：资金趋势、上涨趋势中的短期回撤、放量突破。
@@ -630,8 +649,13 @@ def run(config_path: str, report_dir_text: str) -> Path:
     with Path(config_path).open(encoding="utf-8") as handle:
         cfg = yaml.safe_load(handle)
     report_dir = Path(report_dir_text)
-    panel = build_feature_panel(load_inputs(report_dir), cfg)
+    inputs = load_inputs(report_dir)
+    history = historical_inputs(inputs, cfg)
+    panel = build_feature_panel(history, cfg)
     grid, best, comparison = optimize(panel)
+    if len(inputs) > len(history):
+        del panel
+        panel = build_feature_panel(inputs, cfg, include_outcomes=False)
     recommendations = latest_recommendations(panel, best, comparison)
     output_dir = report_dir / "research"
     write_report(output_dir, grid, best, comparison, recommendations)
