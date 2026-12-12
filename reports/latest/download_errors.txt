@@ -3,9 +3,9 @@ Shenwan industry mapping unavailable: Shenwan level-2 industry list failed after
 using versioned Shenwan fallback: 4982 stocks
 688826 频准激光: only 31 daily rows
 688836 宇树科技-W: only 30 daily rows
+688801 燧原科技-U: only 13 daily rows
 301716 鸿富诚: only 2 daily rows
 688835 高凯技术: only 26 daily rows
-688801 燧原科技-U: only 13 daily rows
 301717 超纯应材: only 36 daily rows
 301661 C猎奇智能: Tencent returned no usable rows | Sina: Sina daily 301661 failed after 2 attempts: stock_zh_a_daily 已在 1.20.46 更名为 stock_zh_a_hist_sina，请改用 ak.stock_zh_a_hist_sina；参数与返回的列也可能有调整，用 ak.interface_info("stock_zh_a_hist_sina") 查看。完整对照见 https://akshare.akfamily.xyz/changelog.html#changelog-rename
 001232 嘉立创: only 41 daily rows
