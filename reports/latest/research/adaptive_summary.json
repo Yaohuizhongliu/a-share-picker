@@ -1,13 +1,13 @@
 {
   "july_september": {
-    "trades": 67,
-    "signal_days": 23,
-    "win_rate": 0.5074626865671642,
-    "mean_return": 6.984737648737177e-05,
+    "trades": 61,
+    "signal_days": 21,
+    "win_rate": 0.5081967213114754,
+    "mean_return": 0.00021066153107913266,
     "median_return": 0.0013666254635352107,
-    "daily_sharpe": 0.5308131279436046,
-    "max_drawdown": -0.049946014995184806,
-    "profit_factor": 1.0087187229282306,
+    "daily_sharpe": 0.6857923954597892,
+    "max_drawdown": -0.04994601499518503,
+    "profit_factor": 1.025558085702504,
     "cash_days": 4
   },
   "monthly": [
@@ -24,14 +24,14 @@
     },
     {
       "month": "2026-08",
-      "trades": 21,
-      "signal_days": 7,
-      "win_rate": 0.42857142857142855,
-      "mean_return": -0.003141278918834848,
+      "trades": 15,
+      "signal_days": 5,
+      "win_rate": 0.4,
+      "mean_return": -0.003853085208290573,
       "median_return": -0.006669708491761693,
-      "daily_sharpe": -3.578372175392514,
+      "daily_sharpe": -3.6281934891302963,
       "max_drawdown": -0.03779595924569912,
-      "profit_factor": 0.6157241973735809
+      "profit_factor": 0.5802909082110586
     },
     {
       "month": "2026-09",
